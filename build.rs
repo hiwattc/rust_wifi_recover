@@ -63,7 +63,9 @@ END
     let res_path = out.join("app.res");
     std::fs::write(&rc_path, rc).unwrap();
 
-    let ok = ["llvm-rc", "rc"].iter().any(|tool| {
+    let mut tools: Vec<PathBuf> = vec!["llvm-rc".into(), "rc".into()];
+    tools.extend(windows_sdk_rc());
+    let ok = tools.iter().any(|tool| {
         Command::new(tool)
             // macOS의 llvm-rc는 '/'로 시작하는 인자를 옵션으로 해석하므로
             // 대시 형식 옵션 + OUT_DIR 기준 상대 경로를 쓴다.
@@ -77,4 +79,13 @@ END
         panic!("리소스 컴파일러(llvm-rc 또는 rc.exe)를 찾지 못했습니다. macOS: brew install llvm 후 PATH에 $(brew --prefix llvm)/bin 추가");
     }
     println!("cargo:rustc-link-arg-bins={}", res_path.display());
+}
+
+/// Windows에서 개발자 명령 프롬프트 밖이라 PATH에 rc.exe가 없을 때: Windows SDK 설치 폴더에서 찾는다 (최신 버전 우선).
+fn windows_sdk_rc() -> Vec<PathBuf> {
+    let base = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let Ok(dir) = std::fs::read_dir(&base) else { return Vec::new() };
+    let mut vers: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(|p| p.join("x64/rc.exe").exists()).collect();
+    vers.sort();
+    vers.into_iter().rev().map(|p| p.join("x64/rc.exe")).collect()
 }

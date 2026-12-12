@@ -1,0 +1,88 @@
+# 태그(v*)를 푸시하면 Windows exe + macOS 유니버설 바이너리를 빌드해 GitHub 릴리스를 만든다.
+#   git tag v0.1.2 && git push origin v0.1.2
+# Actions 탭에서 수동 실행(workflow_dispatch)하면 릴리스 없이 빌드 결과물(artifact)만 올린다.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: 태그와 Cargo.toml 버전 일치 확인
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          ver=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "::error::태그 $GITHUB_REF_NAME 와 Cargo.toml 버전 $ver 이 다릅니다"; exit 1; }
+      - name: build
+        run: cargo build --release --locked
+      - name: 리소스(버전 정보·manifest) 포함 확인
+        shell: bash
+        run: |
+          exe=target/release/wifi_recover.exe
+          grep -q asInvoker "$exe" || { echo "::error::manifest가 빠졌습니다"; exit 1; }
+          ls -l "$exe"
+      # 코드 서명(SignPath 등)을 쓰게 되면 이 위치에 서명 단계를 넣는다.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: target/release/wifi_recover.exe
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: build (arm64 + x86_64 → universal)
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir -p out
+          lipo -create target/aarch64-apple-darwin/release/wifi_recover target/x86_64-apple-darwin/release/wifi_recover -output out/wifi_recover
+          lipo -info out/wifi_recover
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-universal
+          path: out/wifi_recover
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: 압축 + 체크섬
+        run: |
+          v="$GITHUB_REF_NAME"
+          mkdir dist
+          chmod +x artifacts/macos-universal/wifi_recover
+          (cd artifacts/windows-x64 && zip -q "../../dist/wifi_recover-$v-windows-x64.zip" wifi_recover.exe)
+          (cd artifacts/macos-universal && zip -q "../../dist/wifi_recover-$v-macos-universal.zip" wifi_recover)
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: GitHub 릴리스 생성
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

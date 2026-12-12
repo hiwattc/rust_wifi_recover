@@ -90,3 +90,16 @@ Windows 빌드는 `build.rs`가 `assets/app.ico`, `assets/wifi_recover.exe.manif
 
 구성: `src/wifi/windows.rs`(wlanapi), `src/wifi/macos.rs`, `src/monitor.rs`(감시·복구), `src/probe.rs`(TCP/ICMP — Windows ping은 `IcmpSendEcho`),
 `src/tray.rs`(tray-icon + tao), `src/icons.rs`(아이콘을 코드로 그림), `src/power.rs`(절전 방지), `src/autostart.rs`(HKCU Run / LaunchAgent).
+
+## 자동 빌드 / 릴리스 (GitHub Actions)
+
+- `.github/workflows/ci.yml`: `main` 푸시·PR마다 Windows / macOS에서 `clippy -D warnings` + `cargo test`
+- `.github/workflows/release.yml`: 태그를 푸시하면 Windows exe(Windows 러너에서 직접 빌드) + macOS 유니버설 바이너리를 빌드해 릴리스 생성
+
+```sh
+# Cargo.toml 의 version 을 올린 뒤 (태그와 다르면 빌드가 실패함)
+git commit -am "v0.1.2" && git push
+git tag v0.1.2 && git push origin v0.1.2
+```
+
+Actions 탭에서 Release 워크플로를 수동 실행하면 릴리스 없이 빌드 결과물(artifact)만 받을 수 있습니다.
