@@ -14,6 +14,14 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read # SignPath가 서명 전 artifact를 내려받을 때 필요
+    outputs:
+      sign_mode: ${{ steps.mode.outputs.mode }}
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SELF_SIGN_PFX_BASE64: ${{ secrets.SELF_SIGN_PFX_BASE64 }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -32,7 +40,74 @@ jobs:
           exe=target/release/wifi_recover.exe
           grep -q asInvoker "$exe" || { echo "::error::manifest가 빠졌습니다"; exit 1; }
           ls -l "$exe"
-      # 코드 서명(SignPath 등)을 쓰게 되면 이 위치에 서명 단계를 넣는다.
+
+      # ---- 코드 서명: SignPath(공인) > 자체서명 > 서명 없음 순으로 설정된 것을 사용 (docs/SIGNING.md) ----
+      - name: 서명 방식 결정
+        id: mode
+        shell: bash
+        run: |
+          if [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "${{ vars.SIGNPATH_ORGANIZATION_ID }}" ]; then mode=signpath
+          elif [ -n "$SELF_SIGN_PFX_BASE64" ]; then mode=self
+          else mode=none; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "서명 방식: $mode"
+
+      - name: (SignPath) 서명 전 exe 업로드
+        if: steps.mode.outputs.mode == 'signpath'
+        id: unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-unsigned
+          path: target/release/wifi_recover.exe
+          if-no-files-found: error
+      - name: (SignPath) 서명 요청
+        if: steps.mode.outputs.mode == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'rust_wifi_recover' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: (SignPath) 서명된 exe로 교체
+        if: steps.mode.outputs.mode == 'signpath'
+        shell: bash
+        run: cp signed/wifi_recover.exe target/release/wifi_recover.exe
+
+      - name: (자체서명) signtool로 서명
+        if: steps.mode.outputs.mode == 'self'
+        shell: pwsh
+        env:
+          PFX_PASSWORD: ${{ secrets.SELF_SIGN_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SELF_SIGN_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe 를 찾지 못했습니다" }
+          $ok = $false
+          foreach ($ts in "http://timestamp.digicert.com", "http://timestamp.sectigo.com", "http://timestamp.globalsign.com/tsa/r6advanced1") {
+            & $signtool sign /fd SHA256 /f $pfx /p $env:PFX_PASSWORD /tr $ts /td SHA256 `
+              /d "Wi-Fi Recover" /du "https://github.com/hiwattc/rust_wifi_recover" target\release\wifi_recover.exe
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            Write-Host "타임스탬프 서버 $ts 실패, 다음 서버로 재시도"
+          }
+          Remove-Item $pfx -Force
+          if (-not $ok) { throw "서명 실패" }
+
+      - name: 서명 확인
+        if: steps.mode.outputs.mode != 'none'
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature target\release\wifi_recover.exe
+          if (-not $s.SignerCertificate) { throw "서명이 없습니다" }
+          Write-Host "서명자: $($s.SignerCertificate.Subject)"
+          Write-Host "지문:   $($s.SignerCertificate.Thumbprint)"
+          Write-Host "타임스탬프: $($s.TimeStamperCertificate.Subject)"
+          Write-Host "상태:   $($s.Status) (자체서명은 루트 미신뢰로 UnknownError가 정상)"
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
@@ -67,6 +142,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -77,12 +153,21 @@ jobs:
           chmod +x artifacts/macos-universal/wifi_recover
           (cd artifacts/windows-x64 && zip -q "../../dist/wifi_recover-$v-windows-x64.zip" wifi_recover.exe)
           (cd artifacts/macos-universal && zip -q "../../dist/wifi_recover-$v-macos-universal.zip" wifi_recover)
-          (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          if [ "${{ needs.windows.outputs.sign_mode }}" = "self" ]; then
+            cp signing/wifi_recover_selfsigned.cer dist/
+          fi
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: GitHub 릴리스 생성
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          case "${{ needs.windows.outputs.sign_mode }}" in
+            signpath) sig="Windows exe는 SignPath Foundation 인증서로 코드 서명되었습니다." ;;
+            self) sig="Windows exe는 **자체서명** 인증서로 서명되었습니다 (공인 인증서 아님: SmartScreen 경고는 그대로 뜰 수 있음). 서명 인증서 공개키: \`wifi_recover_selfsigned.cer\`" ;;
+            *) sig="Windows exe는 코드 서명되지 않았습니다." ;;
+          esac
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" \
+            --notes "$sig" \
             --generate-notes

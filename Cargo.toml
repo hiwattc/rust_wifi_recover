@@ -1,8 +1,10 @@
 [package]
 name = "wifi_recover"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Wi-Fi 연결 감시 + 자동 복구 트레이 도구 (Windows / macOS)"
+license = "MIT"
+repository = "https://github.com/hiwattc/rust_wifi_recover"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

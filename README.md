@@ -5,7 +5,7 @@ Wi-Fi 연결을 감시하다가 끊기면 **지정한 Wi-Fi 목록에서 순서�
 
 - **PowerShell·netsh·관리자 권한 불필요** — Windows Native Wifi API(`wlanapi.dll`)를 Rust에서 직접 호출
 - 단일 exe (약 750 KB, VC++ 런타임 불필요, 설치 없음)
-- exe에 버전 정보·아이콘·manifest(`asInvoker`: 관리자 권한 요청 안 함) 포함
+- exe에 버전 정보·아이콘·manifest(`asInvoker`: 관리자 권한 요청 안 함) 포함, 코드 서명(현재 자체서명 → [docs/SIGNING.md](docs/SIGNING.md))
 - 작업 표시줄 오른쪽 아래 트레이 아이콘으로 상태 표시, 메뉴에서 최근 기록·로그 확인
 
 ## 트레이 아이콘
@@ -102,4 +102,9 @@ git commit -am "v0.1.2" && git push
 git tag v0.1.2 && git push origin v0.1.2
 ```
 
+코드 서명 설정(자체서명 / SignPath)은 [docs/SIGNING.md](docs/SIGNING.md) 참고.
 Actions 탭에서 Release 워크플로를 수동 실행하면 릴리스 없이 빌드 결과물(artifact)만 받을 수 있습니다.
+
+## 라이선스
+
+MIT — [LICENSE](LICENSE)
