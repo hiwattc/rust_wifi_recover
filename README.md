@@ -4,7 +4,8 @@ Wi-Fi 연결을 감시하다가 끊기면 **지정한 Wi-Fi 목록에서 순서�
 회사 노트북에 원격 접속하려는데 Wi-Fi가 끊겨 있는 상황을 막기 위한 용도.
 
 - **PowerShell·netsh·관리자 권한 불필요** — Windows Native Wifi API(`wlanapi.dll`)를 Rust에서 직접 호출
-- 단일 exe (약 650 KB, VC++ 런타임 불필요, 설치 없음)
+- 단일 exe (약 750 KB, VC++ 런타임 불필요, 설치 없음)
+- exe에 버전 정보·아이콘·manifest(`asInvoker`: 관리자 권한 요청 안 함) 포함
 - 작업 표시줄 오른쪽 아래 트레이 아이콘으로 상태 표시, 메뉴에서 최근 기록·로그 확인
 
 ## 트레이 아이콘
@@ -82,6 +83,10 @@ export PATH="$(brew --prefix llvm)/bin:$PATH"
 cargo xwin build --release --target x86_64-pc-windows-msvc
 # → target/x86_64-pc-windows-msvc/release/wifi_recover.exe
 ```
+
+Windows 빌드는 `build.rs`가 `assets/app.ico`, `assets/wifi_recover.exe.manifest`, 버전 정보(Cargo.toml의 version)로
+리소스를 만들어 넣습니다. 리소스 컴파일러로 `llvm-rc`(brew llvm) 또는 Windows SDK의 `rc.exe`가 PATH에 있어야 합니다.
+아이콘을 바꾸려면 `src/icons.rs` 를 고친 뒤 `ICON_DUMP_DIR=<폴더> cargo test dump_icons -- --ignored` 로 원본을 뽑아 ico를 다시 만듭니다.
 
 구성: `src/wifi/windows.rs`(wlanapi), `src/wifi/macos.rs`, `src/monitor.rs`(감시·복구), `src/probe.rs`(TCP/ICMP — Windows ping은 `IcmpSendEcho`),
 `src/tray.rs`(tray-icon + tao), `src/icons.rs`(아이콘을 코드로 그림), `src/power.rs`(절전 방지), `src/autostart.rs`(HKCU Run / LaunchAgent).

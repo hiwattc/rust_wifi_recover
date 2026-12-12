@@ -1,6 +1,6 @@
 [package]
 name = "wifi_recover"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Wi-Fi 연결 감시 + 자동 복구 트레이 도구 (Windows / macOS)"
 

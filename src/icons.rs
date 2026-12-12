@@ -16,13 +16,15 @@ fn color(h: Health) -> [u8; 3] {
 }
 
 /// (배경 원 커버리지, 글리프 커버리지) - 픽셀 내 4x4 샘플
-fn coverage(px: u32, py: u32, cross: bool) -> (f32, f32) {
+/// 좌표는 32x32 기준으로 계산하고 `size`에 맞게 축척한다.
+fn coverage(px: u32, py: u32, size: u32, cross: bool) -> (f32, f32) {
     let (mut bg, mut fg) = (0u32, 0u32);
-    let c = SIZE as f32 / 2.0;
+    let k = 32.0 / size as f32;
+    let c = 16.0;
     for sy in 0..4 {
         for sx in 0..4 {
-            let x = px as f32 + (sx as f32 + 0.5) / 4.0;
-            let y = py as f32 + (sy as f32 + 0.5) / 4.0;
+            let x = (px as f32 + (sx as f32 + 0.5) / 4.0) * k;
+            let y = (py as f32 + (sy as f32 + 0.5) / 4.0) * k;
             let dx = x - c;
             let dy = y - c;
             if dx * dx + dy * dy <= (c - 0.5) * (c - 0.5) {
@@ -47,12 +49,16 @@ fn coverage(px: u32, py: u32, cross: bool) -> (f32, f32) {
 }
 
 pub fn rgba(h: Health) -> Vec<u8> {
+    rgba_sized(h, SIZE)
+}
+
+pub fn rgba_sized(h: Health, size: u32) -> Vec<u8> {
     let [r, g, b] = color(h);
     let cross = matches!(h, Health::Down | Health::Error);
-    let mut out = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (bg, fg) = coverage(x, y, cross);
+    let mut out = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let (bg, fg) = coverage(x, y, size, cross);
             let fg = fg.min(bg);
             let mix = |c: u8| (c as f32 * (1.0 - fg) + 255.0 * fg).round() as u8;
             out.extend_from_slice(&[mix(r), mix(g), mix(b), (bg * 255.0).round() as u8]);
@@ -89,6 +95,10 @@ mod dump {
         let dir = std::env::var("ICON_DUMP_DIR").expect("ICON_DUMP_DIR");
         for (n, h) in [("ok", Ok), ("degraded", Degraded), ("down", Down), ("recovering", Recovering), ("paused", Paused), ("error", Error)] {
             std::fs::write(format!("{dir}/{n}.rgba"), super::rgba(h)).unwrap();
+        }
+        // exe 아이콘(assets/app.ico) 재료
+        for s in [16u32, 24, 32, 48, 64, 256] {
+            std::fs::write(format!("{dir}/app_{s}.rgba"), super::rgba_sized(Ok, s)).unwrap();
         }
     }
 }
