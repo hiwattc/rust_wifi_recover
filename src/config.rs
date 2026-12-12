@@ -58,6 +58,7 @@ pub const TEMPLATE: &str = r#"# wifi_recover 설정
 #          한 번이라도 수동으로 연결해 저장된 네트워크여야 합니다(회사 인증서/802.1X 포함).
 #          `wifi_recover --list` 로 저장된 프로필과 주변 네트워크를 볼 수 있습니다.
 # macOS:   SSID (키체인에 암호가 저장된 네트워크)
+# 비워 두면 마지막으로 정상 연결됐던 네트워크(자동으로 기억)로 복구를 시도합니다.
 networks = [
   # "CORP-WIFI",
   # "CORP-WIFI-5G",

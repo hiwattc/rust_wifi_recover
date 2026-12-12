@@ -55,6 +55,8 @@ pub struct Monitor {
     last_recovery: Option<String>,
     last_health: Option<Health>,
     last_link: String,
+    /// 마지막으로 정상(통신 확인까지 성공) 연결됐던 네트워크. networks가 비었을 때 복구 대상으로 사용.
+    last_good: Option<String>,
     _power: crate::power::KeepAwake,
 }
 
@@ -73,6 +75,7 @@ impl Monitor {
             last_recovery: None,
             last_health: None,
             last_link: String::new(),
+            last_good: load_last_good(),
             _power: crate::power::KeepAwake::none(),
             cfg: Config::default(),
         };
@@ -97,7 +100,10 @@ impl Monitor {
             }
         };
         if cfg.networks.is_empty() {
-            warn!("복구할 네트워크 목록(networks)이 비어 있습니다. 설정 파일에 추가하세요: {}", crate::config::config_path().display());
+            match &self.last_good {
+                Some(n) => info!("networks 목록이 비어 있어 마지막 정상 연결 네트워크 '{n}' 을(를) 복구 대상으로 사용합니다"),
+                None => info!("networks 목록이 비어 있습니다. 정상 연결되면 그 네트워크를 자동으로 복구 대상으로 기억합니다"),
+            }
         } else {
             info!("복구 대상(우선순위 순): {}", cfg.networks.join(", "));
             if let Some(b) = self.backend.as_mut()
@@ -120,6 +126,30 @@ impl Monitor {
         self.fails = 0;
         self.backoff = INITIAL_BACKOFF;
         self.next_attempt = None;
+    }
+
+    /// 복구할 때 시도할 네트워크: 설정의 networks, 비어 있으면 마지막 정상 연결 네트워크
+    fn targets(&self) -> Vec<String> {
+        if !self.cfg.networks.is_empty() {
+            return self.cfg.networks.clone();
+        }
+        self.last_good.iter().cloned().collect()
+    }
+
+    /// 정상 연결된 네트워크 이름을 기억 (Windows는 WlanConnect에 쓰는 프로필 이름 우선)
+    fn remember(&mut self, st: &LinkStatus) {
+        let LinkStatus::Connected { ssid, profile, .. } = st else { return };
+        let Some(name) = profile.clone().or_else(|| ssid.clone()).filter(|n| !n.is_empty()) else { return };
+        if self.last_good.as_deref() == Some(name.as_str()) {
+            return;
+        }
+        if self.cfg.networks.is_empty() {
+            info!("'{name}' 을(를) 마지막 정상 연결 네트워크로 기억합니다 (networks가 비어 있을 때 복구 대상)");
+        }
+        if let Err(e) = std::fs::write(last_good_path(), &name) {
+            warn!("마지막 정상 연결 네트워크 저장 실패: {e}");
+        }
+        self.last_good = Some(name);
     }
 
     fn publish(&mut self, health: Health, link: String, detail: String) {
@@ -198,6 +228,7 @@ impl Monitor {
                     if self.fails >= self.cfg.fail_threshold {
                         info!("연결이 회복되었습니다: {}", st.label());
                     }
+                    self.remember(&st);
                     self.fails = 0;
                     self.backoff = INITIAL_BACKOFF;
                     self.next_attempt = None;
@@ -303,8 +334,8 @@ impl Monitor {
             _ => {}
         }
 
-        if self.cfg.networks.is_empty() {
-            warn!("networks 목록이 비어 있어 주변 검색만 요청합니다 (OS 자동 연결에 맡김)");
+        if self.targets().is_empty() {
+            warn!("복구 대상이 없습니다 (networks 비어 있고 정상 연결 기록도 없음). 주변 검색만 요청합니다 (OS 자동 연결에 맡김)");
             let _ = b.scan();
             return false;
         }
@@ -353,11 +384,11 @@ impl Monitor {
             }
         };
         let Some(visible) = visible.filter(|v| !v.is_empty()) else {
-            return self.cfg.networks.clone();
+            return self.targets();
         };
         let mut seen = Vec::new();
         let mut unseen = Vec::new();
-        for n in &self.cfg.networks {
+        for n in &self.targets() {
             match visible.iter().find(|v| v.profile.as_deref() == Some(n) || v.ssid == *n) {
                 Some(v) => seen.push((n.clone(), v.signal)),
                 None => unseen.push(n.clone()),
@@ -409,4 +440,15 @@ impl Monitor {
         );
         false
     }
+}
+
+fn last_good_path() -> std::path::PathBuf {
+    crate::config::app_dir().join("last_network.txt")
+}
+
+fn load_last_good() -> Option<String> {
+    std::fs::read_to_string(last_good_path())
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }

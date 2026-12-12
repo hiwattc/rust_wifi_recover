@@ -2,11 +2,11 @@
 
 릴리스 워크플로(`.github/workflows/release.yml`)는 설정된 것에 따라 Windows exe를 다음 순서로 서명합니다.
 
-| 우선순위 | 방식 | 켜지는 조건 |
-|---|---|---|
-| 1 | **SignPath Foundation** (공인, 무료 오픈소스용) | secret `SIGNPATH_API_TOKEN` + variable `SIGNPATH_ORGANIZATION_ID` |
-| 2 | **자체서명** | secret `SELF_SIGN_PFX_BASE64` + `SELF_SIGN_PFX_PASSWORD` |
-| 3 | 서명 없음 | 위 설정이 없을 때 |
+| 우선순위 | 방식                                     | 켜지는 조건                                                            |
+| ---- | -------------------------------------- | ----------------------------------------------------------------- |
+| 1    | **SignPath Foundation** (공인, 무료 오픈소스용) | secret `SIGNPATH_API_TOKEN` + variable `SIGNPATH_ORGANIZATION_ID` |
+| 2    | **자체서명**                               | secret `SELF_SIGN_PFX_BASE64` + `SELF_SIGN_PFX_PASSWORD`          |
+| 3    | 서명 없음                                  | 위 설정이 없을 때                                                        |
 
 macOS 바이너리는 서명하지 않습니다 (Apple Developer Program 연 99달러 필요).
 
