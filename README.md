@@ -108,3 +108,45 @@ Actions 탭에서 Release 워크플로를 수동 실행하면 릴리스 없이 �
 ## 라이선스
 
 MIT — [LICENSE](LICENSE)
+
+---
+
+## About (English)
+
+**Wi-Fi Recover** is a small tray utility for Windows and macOS that monitors the Wi-Fi connection and, when it drops,
+reconnects to networks from a user-configured list (in priority order). It is meant for PCs that must stay reachable for
+remote access. On Windows it uses the Native Wifi API (`wlanapi.dll`) directly and needs no administrator rights,
+PowerShell or netsh.
+
+**What it changes on the system** (all documented above, all reversible, all limited to the current user):
+- Connects / disconnects Wi-Fi using profiles **already saved** on the PC, and turns the software Wi-Fi radio back on if it was switched off — only for networks listed in its config file.
+- Keeps the system from entering idle sleep while running (`prevent_sleep`, can be turned off).
+- Optional "start at login" toggle in the tray menu: adds/removes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\wifi_recover` (macOS: `~/Library/LaunchAgents/com.wifi-recover.agent.plist`).
+- Writes its config and log to `%APPDATA%\wifi_recover` (macOS: `~/Library/Application Support/wifi_recover`).
+
+**Uninstall:** untick "start at login" in the tray menu (or delete the registry value above), quit the app, then delete the
+exe and the `%APPDATA%\wifi_recover` folder. Nothing else is installed.
+
+## Code signing policy
+
+Windows releases are built from source by [GitHub Actions](.github/workflows/release.yml) on GitHub-hosted runners and
+signed in that workflow. Details: [docs/SIGNING.md](docs/SIGNING.md).
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+*(Applied for; until approved, releases are signed with a self-signed certificate.)*
+
+Team roles:
+- Committers and reviewers: [hiwattc](https://github.com/hiwattc)
+- Approvers: [hiwattc](https://github.com/hiwattc)
+
+Every signing request for a release is approved manually. Contributions from non-members are reviewed before merging.
+All team members use multi-factor authentication for GitHub and SignPath.
+
+## Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or
+the person installing or operating it.
+
+The only network traffic it generates on its own is the connectivity checks the user configures in `probes`
+(ICMP ping or a TCP connection to the hosts the user lists). No telemetry, analytics or update checks. Config and logs stay
+on the local disk.
